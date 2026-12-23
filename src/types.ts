@@ -68,3 +68,6 @@ export interface StaffSession {
 
 /** KDS screens. */
 export type Screen = 'login' | 'board'
+
+/** Tabs on the signed-in kitchen screen. */
+export type Tab = 'orders' | 'history'

@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { KdsOrder, StaffSession, Screen } from '../types'
+import type { KdsOrder, StaffSession, Screen, Tab } from '../types'
 import { createKdsApi } from '../lib/orders'
 import { restore, signIn, signOut } from '../lib/auth'
 
@@ -21,9 +21,15 @@ export interface Store {
   logout: () => void
   // routing
   screen: Screen
+  tab: Tab
+  setTab: (t: Tab) => void
   // live data
   newOrders: KdsOrder[] // confirmed_at null — the "New" column, oldest-first
   preparing: KdsOrder[] // confirmed_at set, ready_at null — the "Preparing" column
+  /** finished orders, newest-first — null until first loaded */
+  history: KdsOrder[] | null
+  /** the last history load failed */
+  historyError: boolean
   /** ms-precision clock that ticks every second, for live age timers */
   now: number
   // actions
@@ -43,6 +49,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<StaffSession | null>(null)
   const [screen, setScreen] = useState<Screen>('login')
   const [orders, setOrders] = useState<KdsOrder[]>([])
+  const [tab, setTab] = useState<Tab>('orders')
+  const [history, setHistory] = useState<KdsOrder[] | null>(null)
+  const [historyError, setHistoryError] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [toastMsg, setToastMsg] = useState<string | null>(null)
 
@@ -78,6 +87,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [session])
 
+  // ── history feed ── only while its tab is open; the board feed above keeps
+  // running the whole time so new tickets are never missed.
+  useEffect(() => {
+    if (!session || tab !== 'history') return
+    let alive = true
+    const load = () =>
+      api
+        .listHistory()
+        .then((h) => {
+          if (!alive) return
+          setHistory(h)
+          setHistoryError(false)
+        })
+        .catch(() => alive && setHistoryError(true))
+    load()
+    const id = setInterval(load, 5000)
+    return () => {
+      alive = false
+      clearInterval(id)
+    }
+  }, [session, tab])
+
   // ── 1s clock for age timers ──
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
@@ -104,6 +135,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const logout = () => {
     void signOut()
     setSession(null)
+    setTab('orders')
+    setHistory(null)
+    setHistoryError(false)
     setScreen('login')
   }
 
@@ -137,8 +171,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     login,
     logout,
     screen,
+    tab,
+    setTab,
     newOrders,
     preparing,
+    history,
+    historyError,
     now,
     confirm,
     ready,

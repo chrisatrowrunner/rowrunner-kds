@@ -1,10 +1,11 @@
-// Board.tsx — the kitchen display. A fixed landscape kiosk board with two
+// Board.tsx — the kitchen display, with Orders and History tabs (History.tsx). A fixed landscape kiosk board with two
 // columns: "New" (tap Confirm) and "Preparing" (tap Ready). Designed to be
 // glanceable from across a kitchen — big type, high contrast, one tap per card.
 import { useStore, ageLabel, urgency } from '../store/store'
-import type { KdsOrder } from '../types'
+import type { KdsOrder, Tab } from '../types'
 import { seatLines } from '../lib/seat'
 import { Icon } from '../components/Icon'
+import { HistoryView } from './History'
 
 // urgency → chip tone for the live age timer
 const URGENCY = {
@@ -268,6 +269,40 @@ function Column({
   )
 }
 
+/** Header tab. `badge` = new tickets waiting, visible from either tab. */
+function TabBtn({ tab, label, badge = 0 }: { tab: Tab; label: string; badge?: number }) {
+  const s = useStore()
+  const on = s.tab === tab
+  return (
+    <button
+      onClick={() => s.setTab(tab)}
+      aria-pressed={on}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 8,
+        height: 48,
+        padding: '0 20px',
+        borderRadius: 999,
+        background: on ? '#fff' : 'transparent',
+        color: on ? 'var(--navy)' : '#fff',
+        fontSize: 16,
+        fontWeight: 800,
+      }}
+    >
+      {label}
+      {badge > 0 && (
+        <span
+          aria-label={`${badge} new`}
+          style={{ minWidth: 24, height: 24, padding: '0 7px', borderRadius: 999, background: 'var(--ice)', color: 'var(--navy)', fontSize: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+        >
+          {badge}
+        </span>
+      )}
+    </button>
+  )
+}
+
 export function BoardScreen() {
   const s = useStore()
   const first = s.session?.name?.split(' ')[0] ?? 'Chef'
@@ -305,6 +340,11 @@ export function BoardScreen() {
           LIVE
         </span>
 
+        <div style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 999, background: 'rgba(255,255,255,.12)' }}>
+          <TabBtn tab="orders" label="Orders" badge={s.newOrders.length} />
+          <TabBtn tab="history" label="History" />
+        </div>
+
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16 }}>
           <span style={{ fontSize: 15, fontWeight: 600, color: 'rgba(255,255,255,.7)' }}>Hi {first} 👋</span>
           <button
@@ -328,7 +368,9 @@ export function BoardScreen() {
         </div>
       </div>
 
-      {/* two columns */}
+      {s.tab === 'history' ? (
+        <HistoryView />
+      ) : (
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
         <Column
           title="New"
@@ -347,6 +389,7 @@ export function BoardScreen() {
           emptyText="Nothing in the pass"
         />
       </div>
+      )}
     </div>
   )
 }

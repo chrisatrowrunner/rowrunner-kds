@@ -17,6 +17,8 @@ import { getSupabase, hasSupabase } from './supabase'
 export interface KdsApi {
   /** Orders still on the kitchen board (ready_at null, stage < 4), oldest-first. */
   listBoard(): Promise<KdsOrder[]>
+  /** Orders the kitchen has finished (ready or delivered), newest-first. */
+  listHistory(): Promise<KdsOrder[]>
   /** Accept a new ticket: sets confirmed_at = now. Moves it New → Preparing. */
   confirm(orderId: string): Promise<void>
   /** Food is up: sets ready_at = now. Removes it from the board for a runner. */
@@ -26,6 +28,10 @@ export interface KdsApi {
 }
 
 const byAge = (a: KdsOrder, b: KdsOrder) => a.placedAt - b.placedAt
+
+/** How many finished orders the History tab loads. */
+export const HISTORY_LIMIT = 100
+
 const USE_MOCK = !!import.meta.env.VITE_USE_MOCK
 
 // ── Supabase implementation (default when env vars are set) ───
@@ -83,8 +89,21 @@ function createSupabaseApi(): KdsApi {
     if (error) throw error
     return (data as unknown as OrderRow[]).map(rowToOrder)
   }
+  const listHistory = async () => {
+    // Everything that has left the board: the exact opposite of listBoard.
+    let q = sb.from('orders').select(COLS).or('ready_at.not.is.null,stage.gte.4')
+    if (VENUE_ID) q = q.eq('venue_id', VENUE_ID)
+    if (EVENT_ID) q = q.eq('event_id', EVENT_ID)
+    const { data, error } = await q
+      .order('ready_at', { ascending: false, nullsFirst: false })
+      .order('placed_at', { ascending: false })
+      .limit(HISTORY_LIMIT)
+    if (error) throw error
+    return (data as unknown as OrderRow[]).map(rowToOrder)
+  }
   return {
     listBoard,
+    listHistory,
     async confirm(orderId) {
       // .is('confirmed_at', null) keeps it idempotent — a second tap changes nothing.
       const { error } = await sb
@@ -157,7 +176,13 @@ function makeMockOrder(n: number): KdsOrder {
 }
 
 function createMockApi(): KdsApi {
-  let orders: KdsOrder[] = [0, 1, 2].map(makeMockOrder)
+  const ago = (min: number) => Date.now() - min * 60000
+  let orders: KdsOrder[] = [
+    ...[0, 1, 2].map(makeMockOrder),
+    // already finished, so the History tab has something to show
+    { ...makeMockOrder(3), id: 'mock_done_1', orderNo: 4899, placedAt: ago(14), confirmedAt: ago(13), readyAt: ago(6), stage: 2 },
+    { ...makeMockOrder(1), id: 'mock_done_2', orderNo: 4898, placedAt: ago(31), confirmedAt: ago(30), readyAt: ago(22), stage: 4 },
+  ]
   let seq = 3
   const subs = new Set<(o: KdsOrder[]) => void>()
   let timer: ReturnType<typeof setInterval> | null = null
@@ -183,6 +208,13 @@ function createMockApi(): KdsApi {
   return {
     async listBoard() {
       return board()
+    },
+    async listHistory() {
+      return orders
+        .filter((o) => o.readyAt != null || o.stage >= 4)
+        .sort((a, b) => (b.readyAt ?? 0) - (a.readyAt ?? 0))
+        .map((o) => ({ ...o }))
+        .slice(0, HISTORY_LIMIT)
     },
     async confirm(orderId) {
       const o = find(orderId)
