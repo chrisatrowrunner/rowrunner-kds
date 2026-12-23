@@ -37,7 +37,8 @@ export function seatLines(seat: Seat): SeatLines {
     area: `Section ${seat.section}`,
     spot: `Row ${seat.row} · Seat ${seat.seat}`,
     isZone: false,
-    short: `Sec ${seat.section} · ${seat.row}${seat.seat}`,
+    // numeric rows need a separator: "10-19", not "1019"
+    short: `Sec ${seat.section} · ${seat.row}${/\d$/.test(seat.row) ? '-' : ''}${seat.seat}`,
     text: `Sec ${seat.section} · Row ${seat.row} · Seat ${seat.seat}`,
   }
 }
